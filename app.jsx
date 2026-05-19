@@ -9,9 +9,22 @@ const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
   "theme": "Clair"
 }/*EDITMODE-END*/;
 
+const TWEAKS_STORAGE_KEY = "vinted-tweaks";
+
+function loadTweaks() {
+  try {
+    const saved = localStorage.getItem(TWEAKS_STORAGE_KEY);
+    return saved ? { ...TWEAK_DEFAULTS, ...JSON.parse(saved) } : TWEAK_DEFAULTS;
+  } catch { return TWEAK_DEFAULTS; }
+}
+
 function App() {
   const [range, setRange] = useState("90j");
-  const [t, setTweak] = useTweaks(TWEAK_DEFAULTS);
+  const [t, setTweak] = useTweaks(loadTweaks);
+
+  useEffect(() => {
+    try { localStorage.setItem(TWEAKS_STORAGE_KEY, JSON.stringify(t)); } catch {}
+  }, [t]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingRow, setEditingRow] = useState(null);
   const [toast, setToast] = useState(null);
@@ -131,6 +144,13 @@ function App() {
       });
   }
 
+  function handleDelete(id) {
+    fetch(`/rows/${id}`, { method: "DELETE" }).then(() => {
+      setAllRows(prev => prev.filter(r => r.id !== id));
+      showToast("Produit supprimé");
+    });
+  }
+
   function handleEdit(updatedRow) {
     fetch(`/rows/${updatedRow.id}`, {
       method: "PUT",
@@ -144,13 +164,22 @@ function App() {
       });
   }
 
-  const soldRows = useMemo(() => allRows.filter(r => r.state === "sold"), [allRows]);
-  const liveRows = useMemo(() => allRows.filter(r => r.state === "live"),  [allRows]);
-  const lostRows = useMemo(() => allRows.filter(r => r.state === "lost"),  [allRows]);
+  const filteredRows = useMemo(() => {
+    if (range === "Tout") return allRows;
+    const days = { "7j": 7, "30j": 30, "90j": 90, "1 an": 365 }[range];
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - days);
+    return allRows.filter(r => r.listedAt && new Date(r.listedAt) >= cutoff);
+  }, [allRows, range]);
 
-  const series     = useMemo(() => computeSeries(soldRows),     [soldRows]);
-  const categories = useMemo(() => computeCategories(soldRows), [soldRows]);
-  const heat       = useMemo(() => computeHeat(allRows),        [allRows]);
+  const soldRows      = useMemo(() => filteredRows.filter(r => r.state === "sold"),      [filteredRows]);
+  const liveRows      = useMemo(() => filteredRows.filter(r => r.state === "live"),      [filteredRows]);
+  const lostRows      = useMemo(() => filteredRows.filter(r => r.state === "lost"),      [filteredRows]);
+  const cancelledRows = useMemo(() => filteredRows.filter(r => r.state === "cancelled"), [filteredRows]);
+
+  const series     = useMemo(() => computeSeries(soldRows),      [soldRows]);
+  const categories = useMemo(() => computeCategories(soldRows),  [soldRows]);
+  const heat       = useMemo(() => computeHeat(filteredRows),    [filteredRows]);
 
   const totalRev    = soldRows.reduce((s, r) => s + (r.sell || 0), 0);
   const totalCost   = soldRows.reduce((s, r) => s + (r.buy  || 0), 0);
@@ -170,9 +199,10 @@ function App() {
   const protSpark = soldRows.slice(-11).map(r => rowFees(r).prot);
   const shipSpark = soldRows.slice(-11).map(r => rowFees(r).ship);
 
-  const soldCount = soldRows.length;
-  const liveCount = liveRows.length;
-  const lostCount = lostRows.length;
+  const soldCount      = soldRows.length;
+  const liveCount      = liveRows.length;
+  const lostCount      = lostRows.length;
+  const cancelledCount = cancelledRows.length;
 
   const soldRowsWithDays = soldRows.filter(r => r.days > 0);
   const avgSellDays = soldRowsWithDays.length > 0
@@ -203,7 +233,7 @@ function App() {
              spark={profitSpark} sparkColor="var(--accent)" sparkFill />
         <KPI label="ROI moyen" value={roiAvg} unit="%"
              note="marge / coût d'achat"
-             spark={categories.length > 1 ? categories.map(c => c.roi) : [0, 0]} sparkColor="var(--accent)" />
+             spark={categories.length > 1 ? categories.map(c => c.roi) : categories.length === 1 ? [0, categories[0].roi] : [0, 0]} sparkColor="var(--accent)" />
         <KPI label="Articles vendus" value={itemsSold}
              note={itemsSold > 0 ? "panier moyen " + avgTicket.toFixed(0) + "€" : "aucune vente"}
              spark={weekProfitSpark} sparkColor="var(--ink-2)" />
@@ -218,12 +248,12 @@ function App() {
         <KPI label="Protection acheteur" tag="payé par l'acheteur"
              value={totalProt.toFixed(2)} unit="€"
              delta="+2,1%" deltaDir="down" note={"moy. " + avgProt.toFixed(2) + "€ / vente"}
-             spark={protSpark.length > 1 ? protSpark : [1,1,1,1,1,1,1,1,1,1,1]}
+             spark={protSpark.length > 1 ? protSpark : protSpark.length === 1 ? [0, protSpark[0]] : [1,1,1,1,1,1,1,1,1,1,1]}
              sparkColor="var(--warn)" />
         <KPI label="Frais de livraison" tag="colissimo / mondial relay"
              value={totalShip.toFixed(2)} unit="€"
              delta="+1,4%" deltaDir="down" note={"moy. " + avgShip.toFixed(2) + "€ / vente"}
-             spark={shipSpark.length > 1 ? shipSpark : [1,1,1,1,1,1,1,1,1,1,1]}
+             spark={shipSpark.length > 1 ? shipSpark : shipSpark.length === 1 ? [0, shipSpark[0]] : [1,1,1,1,1,1,1,1,1,1,1]}
              sparkColor="var(--cool)" />
       </div>
 
@@ -233,7 +263,7 @@ function App() {
         <span className="hint">cliquer une ligne pour modifier</span>
       </div>
       <div className="card chart-card" style={{padding: "8px 18px 12px"}}>
-        <TransactionsTable rows={allRows} onRowClick={row => setEditingRow(row)} />
+        <TransactionsTable rows={filteredRows} onRowClick={row => setEditingRow(row)} />
       </div>
 
       {/* Main row */}
@@ -268,14 +298,16 @@ function App() {
         <CardShell title="Statuts des articles" right={<><span className="on">90j</span></>}>
           <div className="donut-wrap" style={{marginTop: 4}}>
             <Donut size={150} slices={[
-              { value: soldCount, color: "var(--accent)" },
-              { value: liveCount, color: "oklch(0.72 0.12 75)" },
-              { value: lostCount, color: "var(--warn)" },
+              { value: soldCount,      color: "var(--accent)" },
+              { value: liveCount,      color: "oklch(0.72 0.12 75)" },
+              { value: lostCount,      color: "var(--warn)" },
+              { value: cancelledCount, color: "var(--cool)" },
             ]} />
             <div className="donut-legend">
               <div className="ll"><span><i style={{background:"var(--accent)"}} />Vendus</span><span className="mono">{soldCount}</span></div>
               <div className="ll"><span><i style={{background:"oklch(0.72 0.12 75)"}} />En vente</span><span className="mono">{liveCount}</span></div>
               <div className="ll"><span><i style={{background:"var(--warn)"}} />Perte / cassé</span><span className="mono">{lostCount}</span></div>
+              <div className="ll"><span><i style={{background:"var(--cool)"}} />Annulées</span><span className="mono">{cancelledCount}</span></div>
             </div>
           </div>
 
@@ -286,6 +318,24 @@ function App() {
               <span className="hint">sur {soldRowsWithDays.length} ventes</span>
             </div>
           </div>
+
+          {cancelledCount > 0 && (
+            <div style={{marginTop: 22, paddingTop: 16, borderTop: "1px dashed var(--line-2)"}}>
+              <div className="card-title" style={{marginBottom: 10}}>Raisons d'annulation</div>
+              {Object.entries(
+                cancelledRows.reduce((acc, r) => {
+                  const key = r.cancel_reason || "Non précisée";
+                  acc[key] = (acc[key] || 0) + 1;
+                  return acc;
+                }, {})
+              ).sort((a, b) => b[1] - a[1]).map(([reason, count]) => (
+                <div key={reason} style={{display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6}}>
+                  <span style={{fontSize: 12, color: "var(--ink-2)"}}>{reason}</span>
+                  <span className="mono" style={{fontSize: 12, color: "var(--ink-3)"}}>{count}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </CardShell>
       </div>
 
@@ -307,8 +357,8 @@ function App() {
 
         {t.showHeatmap && (
           <CardShell title="Saisonnalité des ventes">
-            <div className="sub" style={{marginBottom: 14}}>Volume de ventes — plus c'est foncé, plus tu as vendu.</div>
-            <Heatmap matrix={heat} />
+            <div className="sub" style={{marginBottom: 14}}>Ventes par mois (colonnes) et par semaine (lignes S1–S4) — plus c'est foncé, plus tu as vendu.</div>
+            <Heatmap matrix={heat} isDark={dark} />
             <div style={{ marginTop: 14, display: "flex", justifyContent: "space-between", fontSize: 11, color: "var(--ink-3)" }}>
               <span>Répartition mensuelle des ventes</span>
               <span className="mono">{soldRows.filter(r => r.listedAt).length} ventes tracées</span>
@@ -325,6 +375,7 @@ function App() {
       <AddProductDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} onSubmit={handleAdd}
                         cats={allCats} onAddCategory={handleAddCategory} />
       <EditProductDrawer open={!!editingRow} row={editingRow} onClose={() => setEditingRow(null)} onSubmit={handleEdit}
+                         onDelete={id => { handleDelete(id); setEditingRow(null); }}
                          cats={allCats} onAddCategory={handleAddCategory} />
       <Toast show={!!toast} label={toast || ""} />
 

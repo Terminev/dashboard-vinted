@@ -76,9 +76,10 @@ function TopBar({ range, setRange, dark, onToggleDark, onAddProduct, onExport, o
 
 /* ---- badge helper ---- */
 function StateBadge({ state }) {
-  if (state === "sold") return <span className="badge sold"><span className="d" />Vendu</span>;
-  if (state === "lost") return <span className="badge lost"><span className="d" />Perte</span>;
-  if (state === "ret")  return <span className="badge ret"><span className="d" />Retour</span>;
+  if (state === "sold")      return <span className="badge sold"><span className="d" />Vendu</span>;
+  if (state === "lost")      return <span className="badge lost"><span className="d" />Perte</span>;
+  if (state === "ret")       return <span className="badge ret"><span className="d" />Retour</span>;
+  if (state === "cancelled") return <span className="badge ret"><span className="d" />Annulée</span>;
   return <span className="badge live"><span className="d" />En vente</span>;
 }
 
@@ -89,11 +90,12 @@ function SortArrow({ col, sort }) {
 }
 
 const STATUS_OPTS = [
-  { v: "all",  label: "Tous" },
-  { v: "live", label: "En vente" },
-  { v: "sold", label: "Vendus" },
-  { v: "lost", label: "Pertes" },
-  { v: "ret",  label: "Retours" },
+  { v: "all",       label: "Tous" },
+  { v: "live",      label: "En vente" },
+  { v: "sold",      label: "Vendus" },
+  { v: "lost",      label: "Pertes" },
+  { v: "ret",       label: "Retours" },
+  { v: "cancelled", label: "Annulées" },
 ];
 
 function TransactionsTable({ rows, pageSize = 8, onRowClick }) {
@@ -252,7 +254,7 @@ function TransactionsTable({ rows, pageSize = 8, onRowClick }) {
                 return (
                   <tr key={r.id} className="tx-row-clickable" onClick={() => onRowClick && onRowClick(r)}>
                     <td className="item">
-                      <span className={"thumb " + (r.th || "a")} />
+                      {r.photo ? <img src={r.photo} className="thumb-img" alt="" /> : <span className={"thumb " + (r.th || "a")} />}
                       <span>
                         <div className="item-name">{r.item}</div>
                         <div className="item-meta mono">#{String(r.id).padStart(4, '0')} · {r.date}</div>
@@ -278,10 +280,13 @@ function TransactionsTable({ rows, pageSize = 8, onRowClick }) {
               return (
                 <tr key={r.id} className="tx-row-clickable" onClick={() => onRowClick && onRowClick(r)}>
                   <td className="item">
-                    <span className={"thumb " + (r.th || "a")} />
+                    {r.photo ? <img src={r.photo} className="thumb-img" alt="" /> : <span className={"thumb " + (r.th || "a")} />}
                     <span>
                       <div className="item-name">{r.item}</div>
-                      <div className="item-meta mono">#{String(r.id).padStart(4, '0')} · {r.date}</div>
+                      <div className="item-meta mono">
+                        #{String(r.id).padStart(4, '0')} · {r.date}
+                        {r.state === "cancelled" && r.cancel_reason && <span style={{color: "var(--warn)", marginLeft: 4}}>· {r.cancel_reason}</span>}
+                      </div>
                     </span>
                   </td>
                   <td>{r.cat}</td>

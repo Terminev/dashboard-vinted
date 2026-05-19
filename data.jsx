@@ -35,10 +35,12 @@ function computeSeries(soldRows) {
   });
   const weeks = [...weekMap.entries()].sort(([a], [b]) => a.localeCompare(b));
   let cumRev = 0, cumCost = 0, cumProfit = 0;
-  return weeks.map(([, w], i) => {
+  const points = weeks.map(([, w], i) => {
     cumRev += w.revenue; cumCost += w.cost; cumProfit += w.weekProfit;
-    return { i, label: `S${i + 1}`, revenue: Math.round(cumRev), cost: Math.round(cumCost), profit: Math.round(cumProfit), weekProfit: Math.round(w.weekProfit) };
+    return { i: i + 1, label: `S${i + 1}`, revenue: Math.round(cumRev), cost: Math.round(cumCost), profit: Math.round(cumProfit), weekProfit: Math.round(w.weekProfit) };
   });
+  // Préfixe un point zéro pour permettre le tracé dès la première semaine
+  return [{ i: 0, label: "S0", revenue: 0, cost: 0, profit: 0, weekProfit: 0 }, ...points];
 }
 
 // Stats par catégorie à partir des ventes réelles
@@ -58,19 +60,18 @@ function computeCategories(soldRows) {
     .sort((a, b) => b.revenue - a.revenue);
 }
 
-// Heatmap saisonnière par mois à partir des ventes réelles
+// Heatmap saisonnière : matrice [mois 0-11][semaine 0-3]
+// Retourne les valeurs normalisées entre 0 et 1 (colonne = mois, ligne = semaine du mois)
 function computeHeat(allRows) {
-  const counts = new Array(12).fill(0);
+  const matrix = Array.from({length: 12}, () => new Array(4).fill(0));
   allRows.filter(r => r.state === "sold" && r.listedAt).forEach(r => {
-    counts[new Date(r.listedAt).getMonth()]++;
+    const d = new Date(r.listedAt);
+    const month = d.getMonth();
+    const week  = Math.min(3, Math.floor((d.getDate() - 1) / 7));
+    matrix[month][week]++;
   });
-  const maxCount = Math.max(...counts, 1);
-  return counts.map((count, m) => {
-    const base = count / maxCount;
-    return Array.from({length: 12}, (_, d) =>
-      Math.max(0.03, Math.min(1, base + (base > 0 ? Math.sin(d * 1.7 + m) * 0.12 * base : 0)))
-    );
-  });
+  const maxVal = Math.max(...matrix.flat(), 1);
+  return matrix.map(row => row.map(v => v / maxVal));
 }
 
 window.DATA = { MONTHS, TX, INVENTORY, rowFees, totalFees, computeSeries, computeCategories, computeHeat };

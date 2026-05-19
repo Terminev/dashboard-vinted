@@ -176,24 +176,43 @@ function ROIBars({ rows }) {
   );
 }
 
-/* Heatmap calendar */
-function Heatmap({ matrix }) {
-  const months = ["J","F","M","A","M","J","J","A","S","O","N","D"];
-  const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+/* Heatmap calendar — colonnes = mois, lignes = semaines du mois */
+function Heatmap({ matrix, isDark }) {
+  const months   = ["Jan","Fév","Mar","Avr","Mai","Jun","Jul","Aoû","Sep","Oct","Nov","Déc"];
+  const weekLabels = ["S1","S2","S3","S4"];
+  const numRows  = matrix[0]?.length || 4;
+
+  // Rendu : semaine-par-semaine en ligne, un mois par colonne
+  const cells = Array.from({length: numRows}, (_, week) =>
+    matrix.map((monthData, m) => {
+      const v  = monthData[week] || 0;
+      const a  = Math.max(0.05, v);
+      const L  = isDark ? (0.2 + a * 0.55) : (0.96 - a * 0.40);
+      const bg = `oklch(${L.toFixed(3)} ${(a * 0.14).toFixed(3)} 145)`;
+      return <div key={`${m}-${week}`} className="cell" style={{ background: bg }} title={`${months[m]} · S${week + 1}`} />;
+    })
+  ).flat();
+
   return (
-    <div>
-      <div className="heat">
-        {matrix.flatMap((row, m) =>
-          row.map((v, d) => {
-            const a = Math.max(0.05, v);
-            const L = isDark ? (0.2 + a * 0.55) : (0.96 - a * 0.40);
-            const bg = `oklch(${L.toFixed(3)} ${(a * 0.14).toFixed(3)} 145)`;
-            return <div key={`${m}-${d}`} className="cell" style={{ background: bg }} />;
-          })
-        )}
+    <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
+      {/* Labels semaines (Y) */}
+      <div style={{ display: "flex", flexDirection: "column", gap: 4, paddingTop: 0 }}>
+        {weekLabels.map(w => (
+          <div key={w} style={{ height: "var(--heat-cell-size, 18px)", display: "flex", alignItems: "center",
+                                fontSize: 9, color: "var(--ink-4)", fontFamily: "JetBrains Mono, monospace",
+                                lineHeight: 1, userSelect: "none" }}>
+            {w}
+          </div>
+        ))}
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(12, 1fr)", gap: 4, marginTop: 6 }}>
-        {months.map((m, i) => <div key={i} className="heat-month">{m}</div>)}
+
+      <div style={{ flex: 1 }}>
+        {/* Grille */}
+        <div className="heat">{cells}</div>
+        {/* Labels mois (X) */}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(12, 1fr)", gap: 4, marginTop: 5 }}>
+          {months.map((m, i) => <div key={i} className="heat-month">{m}</div>)}
+        </div>
       </div>
     </div>
   );
