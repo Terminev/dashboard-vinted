@@ -10,19 +10,48 @@ const COND  = ["Neuf avec étiquette", "Très bon état", "Bon état", "Satisfai
 const THUMBS = ["a", "b", "c", "d", "e", "f"];
 
 const STATE_OPTS = [
-  { v: "live", label: "En vente" },
-  { v: "sold", label: "Vendu" },
-  { v: "lost", label: "Perte / cassé" },
-  { v: "ret",  label: "Retour" },
+  { v: "live",      label: "En vente" },
+  { v: "sold",      label: "Vendu" },
+  { v: "lost",      label: "Perte / cassé" },
+  { v: "ret",       label: "Retour" },
+  { v: "cancelled", label: "Annulée" },
 ];
+
+const CANCEL_REASONS = [
+  "Acheteur a annulé",
+  "Prix trop bas",
+  "Article vendu ailleurs",
+  "Article endommagé",
+  "Délai dépassé",
+  "Problème avec l'acheteur",
+];
+
+function resizePhoto(file, cb) {
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const img = new Image();
+    img.onload = () => {
+      const max = 400;
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width  = Math.round(img.width  * scale);
+      canvas.height = Math.round(img.height * scale);
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      cb(canvas.toDataURL("image/jpeg", 0.82));
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
 
 /* ===== AddProductDrawer ===== */
 function AddProductDrawer({ open, onClose, onSubmit, cats = DEFAULT_CATS, onAddCategory }) {
   const today = new Date().toISOString().slice(0, 10);
-  const getInit = () => ({ name: "", cat: cats[0] || DEFAULT_CATS[0], cond: "Très bon état", buy: "", ask: "", fees_prot: "", fees_ship: "", date: today, notes: "" });
+  const getInit = () => ({ name: "", cat: cats[0] || DEFAULT_CATS[0], cond: "Très bon état", buy: "", ask: "", fees_prot: "", fees_ship: "", date: today, notes: "", photo: "" });
   const [f, setF] = useStateD(getInit());
   const [showAddCat, setShowAddCat] = useStateD(false);
   const [newCatName, setNewCatName] = useStateD("");
+  const photoRef = React.useRef(null);
 
   useEffectD(() => {
     if (!open) return;
@@ -56,7 +85,7 @@ function AddProductDrawer({ open, onClose, onSubmit, cats = DEFAULT_CATS, onAddC
   function submit() {
     if (!valid) return;
     const fr = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "short" }).format(new Date(f.date));
-    onSubmit({ date: fr, listedAt: f.date, item: f.name.trim(), cat: f.cat, buy: buyNum, sell: askNum, fees_prot: protNum, fees_ship: shipNum, days: 0, state: "live", th: THUMBS[Math.floor(Math.random() * THUMBS.length)], cond: f.cond, notes: f.notes });
+    onSubmit({ date: fr, listedAt: f.date, item: f.name.trim(), cat: f.cat, buy: buyNum, sell: askNum, fees_prot: protNum, fees_ship: shipNum, days: 0, state: "live", th: THUMBS[Math.floor(Math.random() * THUMBS.length)], cond: f.cond, notes: f.notes, photo: f.photo || null });
     onClose();
   }
 
@@ -76,6 +105,26 @@ function AddProductDrawer({ open, onClose, onSubmit, cats = DEFAULT_CATS, onAddC
             <span className="field-label">Titre de l'annonce</span>
             <input className="input" placeholder="ex. Trench beige Burberry vintage"
                    value={f.name} onChange={e => up("name", e.target.value)} />
+          </div>
+
+          <div className="field">
+            <span className="field-label">Photo</span>
+            <div className="photo-upload-zone" onClick={() => photoRef.current.click()}>
+              {f.photo
+                ? <img src={f.photo} className="photo-preview" alt="" />
+                : <div className="photo-upload-placeholder">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" width="24" height="24" strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
+                    </svg>
+                    <span>Cliquer pour ajouter une photo</span>
+                  </div>
+              }
+            </div>
+            {f.photo && (
+              <button className="chip" style={{marginTop: 6, fontSize: 11}} onClick={e => { e.stopPropagation(); up("photo", ""); }}>Supprimer la photo</button>
+            )}
+            <input ref={photoRef} type="file" accept="image/*" style={{display:"none"}}
+                   onChange={e => { if (e.target.files[0]) resizePhoto(e.target.files[0], url => up("photo", url)); e.target.value = ""; }} />
           </div>
 
           <div className="field">
@@ -200,10 +249,12 @@ function AddProductDrawer({ open, onClose, onSubmit, cats = DEFAULT_CATS, onAddC
 }
 
 /* ===== EditProductDrawer ===== */
-function EditProductDrawer({ open, row, onClose, onSubmit, cats = DEFAULT_CATS, onAddCategory }) {
+function EditProductDrawer({ open, row, onClose, onSubmit, onDelete, cats = DEFAULT_CATS, onAddCategory }) {
   const [f, setF] = useStateD(null);
   const [showAddCat, setShowAddCat] = useStateD(false);
   const [newCatName, setNewCatName] = useStateD("");
+  const [confirmDelete, setConfirmDelete] = useStateD(false);
+  const photoRefEdit = React.useRef(null);
 
   useEffectD(() => {
     if (open && row) {
@@ -216,14 +267,16 @@ function EditProductDrawer({ open, row, onClose, onSubmit, cats = DEFAULT_CATS, 
         sell:      row.sell      != null ? String(row.sell)      : "",
         fees_prot: row.fees_prot != null ? String(row.fees_prot) : (row.fees != null ? String(row.fees) : ""),
         fees_ship: row.fees_ship != null ? String(row.fees_ship) : "0",
-        days:      row.days      != null ? String(row.days)      : "",
-        notes:     row.notes      || "",
+        days:          row.days          != null ? String(row.days) : "",
+        notes:         row.notes         || "",
+        photo:         row.photo         || "",
+        cancel_reason: row.cancel_reason || "",
       });
     }
   }, [open, row]);
 
   useEffectD(() => {
-    if (!open) { setShowAddCat(false); setNewCatName(""); return; }
+    if (!open) { setShowAddCat(false); setNewCatName(""); setConfirmDelete(false); return; }
     const onKey = e => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -255,7 +308,8 @@ function EditProductDrawer({ open, row, onClose, onSubmit, cats = DEFAULT_CATS, 
     const days = row.listedAt
       ? Math.floor((Date.now() - new Date(row.listedAt)) / 86400000)
       : daysNum;
-    onSubmit({ ...row, item: f.name.trim(), cat: f.cat, state: f.state, cond: f.cond, buy: buyNum, sell: sellNum, fees_prot: protNum, fees_ship: shipNum, days, notes: f.notes });
+    const cancel_reason = f.state === "cancelled" ? (f.cancel_reason || "") : "";
+    onSubmit({ ...row, item: f.name.trim(), cat: f.cat, state: f.state, cond: f.cond, buy: buyNum, sell: sellNum, fees_prot: protNum, fees_ship: shipNum, days, notes: f.notes, photo: f.photo || null, cancel_reason });
     onClose();
   }
 
@@ -279,6 +333,26 @@ function EditProductDrawer({ open, row, onClose, onSubmit, cats = DEFAULT_CATS, 
               <div className="field">
                 <span className="field-label">Titre de l'annonce</span>
                 <input className="input" value={f.name} onChange={e => up("name", e.target.value)} />
+              </div>
+
+              <div className="field">
+                <span className="field-label">Photo</span>
+                <div className="photo-upload-zone" onClick={() => photoRefEdit.current.click()}>
+                  {f.photo
+                    ? <img src={f.photo} className="photo-preview" alt="" />
+                    : <div className="photo-upload-placeholder">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" width="24" height="24" strokeLinecap="round" strokeLinejoin="round">
+                          <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>
+                        </svg>
+                        <span>Cliquer pour ajouter une photo</span>
+                      </div>
+                  }
+                </div>
+                {f.photo && (
+                  <button className="chip" style={{marginTop: 6, fontSize: 11}} onClick={e => { e.stopPropagation(); up("photo", ""); }}>Supprimer la photo</button>
+                )}
+                <input ref={photoRefEdit} type="file" accept="image/*" style={{display:"none"}}
+                       onChange={e => { if (e.target.files[0]) resizePhoto(e.target.files[0], url => up("photo", url)); e.target.value = ""; }} />
               </div>
 
               <div className="field">
@@ -320,6 +394,19 @@ function EditProductDrawer({ open, row, onClose, onSubmit, cats = DEFAULT_CATS, 
                   ))}
                 </div>
               </div>
+
+              {f.state === "cancelled" && (
+                <div className="field">
+                  <span className="field-label">Raison d'annulation</span>
+                  <div className="chip-row" style={{marginBottom: 8, flexWrap: "wrap"}}>
+                    {CANCEL_REASONS.map(r => (
+                      <button key={r} className={"chip" + (f.cancel_reason === r ? " on" : "")} onClick={() => up("cancel_reason", r)}>{r}</button>
+                    ))}
+                  </div>
+                  <input className="input" placeholder="Ou saisir / préciser…"
+                         value={f.cancel_reason} onChange={e => up("cancel_reason", e.target.value)} />
+                </div>
+              )}
 
               <div className="field-row">
                 <div className="field">
@@ -393,11 +480,30 @@ function EditProductDrawer({ open, row, onClose, onSubmit, cats = DEFAULT_CATS, 
             </div>
 
             <div className="modal-foot">
-              <button className="btn ghost" onClick={onClose}>Annuler</button>
-              <button className="btn" onClick={submit} disabled={!valid}
-                      style={{opacity: valid ? 1 : 0.45, cursor: valid ? "pointer" : "not-allowed"}}>
-                Enregistrer
-              </button>
+              {confirmDelete ? (
+                <React.Fragment>
+                  <span style={{fontSize: 12, color: "var(--warn-ink)", marginRight: "auto", alignSelf: "center"}}>Supprimer définitivement ?</span>
+                  <button className="btn ghost" onClick={() => setConfirmDelete(false)}>Annuler</button>
+                  <button className="btn" style={{background: "var(--warn)", color: "#fff", borderColor: "var(--warn)"}}
+                          onClick={() => { onDelete && onDelete(row.id); onClose(); }}>
+                    Confirmer
+                  </button>
+                </React.Fragment>
+              ) : (
+                <React.Fragment>
+                  {onDelete && (
+                    <button className="btn ghost" style={{color: "var(--warn)", borderColor: "var(--warn)", marginRight: "auto"}}
+                            onClick={() => setConfirmDelete(true)}>
+                      Supprimer
+                    </button>
+                  )}
+                  <button className="btn ghost" onClick={onClose}>Annuler</button>
+                  <button className="btn" onClick={submit} disabled={!valid}
+                          style={{opacity: valid ? 1 : 0.45, cursor: valid ? "pointer" : "not-allowed"}}>
+                    Enregistrer
+                  </button>
+                </React.Fragment>
+              )}
             </div>
           </React.Fragment>
         )}
